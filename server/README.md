@@ -33,16 +33,6 @@ npm install
 cp .env.example .env
 ```
 
-Edit `.env` with your MySQL username and password:
-
-```
-DB_HOST=localhost
-DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=your_mysql_password
-DB_NAME=school_db
-```
-
 ## 3. Start the API
 
 ```bash
