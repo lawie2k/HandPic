@@ -1,67 +1,45 @@
 -- ============================================================
--- HandPic MySQL Database Setup
--- Run this file once to create the full database and tables.
+-- HandPic Supabase (PostgreSQL) Database Setup
+-- Run this SQL in the Supabase SQL Editor (Dashboard → SQL Editor).
 --
--- Example (command line):
---   mysql -u root -p < database/schema.sql
---
--- Or in MySQL Workbench: open this file and execute all.
+-- This creates the tables needed by the HandPic API.
+-- Images are stored in Supabase Storage (bucket: captured-images),
+-- so captured_images only holds a path reference, not the data.
 -- ============================================================
-
--- Create database
-CREATE DATABASE IF NOT EXISTS school_db
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE school_db;
 
 -- ------------------------------------------------------------
 -- Table: users
 -- One user can have many captured images and many sessions.
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
-  user_id   INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  username  VARCHAR(100) NOT NULL,
-  password  VARCHAR(255) NOT NULL COMMENT 'Required; bcrypt hash',
-  PRIMARY KEY (user_id),
-  UNIQUE KEY uq_users_username (username)
-) ENGINE=InnoDB;
+  user_id   INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  username  VARCHAR(100) NOT NULL UNIQUE,
+  password  VARCHAR(255) NOT NULL  -- bcrypt hash
+);
 
 -- ------------------------------------------------------------
 -- Table: sessions
 -- Relationship: users (1) -> sessions (many)
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS sessions (
-  session_id    INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id       INT UNSIGNED NOT NULL,
-  date_created  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (session_id),
-  KEY idx_sessions_user_id (user_id),
-  CONSTRAINT fk_sessions_user
-    FOREIGN KEY (user_id) REFERENCES users (user_id)
-    ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB;
+  session_id    INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id       INT NOT NULL REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  date_created  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id);
 
 -- ------------------------------------------------------------
 -- Table: captured_images
 -- Relationship: users (1) -> captured_images (many)
--- image_data stores base64 PNG data URL from the app.
+-- image_path stores the path in Supabase Storage bucket.
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS captured_images (
-  image_id    INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id     INT UNSIGNED NOT NULL,
-  image_data  LONGTEXT NOT NULL,
-  timestamp   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (image_id),
-  KEY idx_captured_images_user_id (user_id),
-  KEY idx_captured_images_timestamp (timestamp),
-  CONSTRAINT fk_captured_images_user
-    FOREIGN KEY (user_id) REFERENCES users (user_id)
-    ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB;
+  image_id    INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     INT NOT NULL REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  image_path  TEXT NOT NULL,
+  timestamp   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
--- Optional: verify tables were created
-SHOW TABLES;
-
--- If you already created the database with optional password, run this once:
--- ALTER TABLE users MODIFY password VARCHAR(255) NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_captured_images_user_id ON captured_images (user_id);
+CREATE INDEX IF NOT EXISTS idx_captured_images_timestamp ON captured_images (timestamp);

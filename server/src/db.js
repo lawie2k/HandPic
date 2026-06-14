@@ -1,39 +1,18 @@
-import mysql from "mysql2";
+import { createClient } from "@supabase/supabase-js";
 
-// Same style as your previous connection setup.
-const Db = mysql.createConnection({
-  host: process.env.DB_HOST ?? "127.0.0.1",
-  port: Number(process.env.DB_PORT ?? 3306),
-  user: process.env.DB_USER ?? "root",
-  password: process.env.DB_PASSWORD ?? "",
-  database: process.env.DB_NAME ?? "handpic",
-});
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_KEY;
 
-let isConnected = false;
-
-export function connectDb() {
-  if (isConnected) {
-    return Promise.resolve();
-  }
-
-  return new Promise((resolve, reject) => {
-    Db.connect((err) => {
-      if (err) {
-        console.error("MySQL connection failed:", err);
-        reject(err);
-      } else {
-        isConnected = true;
-        console.log("Connected to MySQL database");
-        resolve();
-      }
-    });
-  });
+if (!supabaseUrl || !supabaseKey) {
+  throw new Error("Missing SUPABASE_URL or SUPABASE_KEY in environment variables");
 }
+
+const supabase = createClient(supabaseUrl, supabaseKey);
 
 export async function testConnection() {
-  await connectDb();
-  await Db.promise().query("SELECT 1");
+  // Simple query to verify we can reach the database.
+  const { error } = await supabase.from("users").select("user_id").limit(1);
+  if (error) throw error;
 }
 
-// Promise wrapper used by API routes (db.execute / db.query).
-export default Db.promise();
+export default supabase;

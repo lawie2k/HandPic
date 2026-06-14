@@ -1,5 +1,5 @@
 import { Router } from "express";
-import db from "../db.js";
+import supabase from "../db.js";
 
 const router = Router();
 
@@ -11,13 +11,13 @@ router.get("/", async (req, res) => {
       return res.status(400).json({ error: "user_id query parameter is required" });
     }
 
-    const [sessions] = await db.execute(
-      `SELECT session_id, user_id, date_created
-       FROM sessions
-       WHERE user_id = ?
-       ORDER BY date_created DESC`,
-      [userId],
-    );
+    const { data: sessions, error } = await supabase
+      .from("sessions")
+      .select("session_id, user_id, date_created")
+      .eq("user_id", userId)
+      .order("date_created", { ascending: false });
+
+    if (error) throw error;
 
     res.json({ sessions });
   } catch (error) {
@@ -29,16 +29,20 @@ router.get("/", async (req, res) => {
 router.get("/:sessionId", async (req, res) => {
   try {
     const sessionId = Number(req.params.sessionId);
-    const [sessions] = await db.execute(
-      "SELECT session_id, user_id, date_created FROM sessions WHERE session_id = ?",
-      [sessionId],
-    );
 
-    if (sessions.length === 0) {
+    const { data: session, error } = await supabase
+      .from("sessions")
+      .select("session_id, user_id, date_created")
+      .eq("session_id", sessionId)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!session) {
       return res.status(404).json({ error: "session not found" });
     }
 
-    res.json({ session: sessions[0] });
+    res.json({ session });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "internal server error" });
@@ -53,18 +57,27 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "user_id is required" });
     }
 
-    const [users] = await db.execute("SELECT user_id FROM users WHERE user_id = ?", [userId]);
-    if (users.length === 0) {
+    // Verify user exists
+    const { data: user, error: userError } = await supabase
+      .from("users")
+      .select("user_id")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (userError) throw userError;
+    if (!user) {
       return res.status(404).json({ error: "user not found" });
     }
 
-    const [result] = await db.execute("INSERT INTO sessions (user_id) VALUES (?)", [userId]);
-    const [sessions] = await db.execute(
-      "SELECT session_id, user_id, date_created FROM sessions WHERE session_id = ?",
-      [result.insertId],
-    );
+    const { data: session, error } = await supabase
+      .from("sessions")
+      .insert({ user_id: userId })
+      .select("session_id, user_id, date_created")
+      .single();
 
-    res.status(201).json({ session: sessions[0] });
+    if (error) throw error;
+
+    res.status(201).json({ session });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "internal server error" });

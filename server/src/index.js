@@ -22,7 +22,7 @@ app.get("/", (_req, res) => {
 app.get("/api/health", async (_req, res) => {
   try {
     await testConnection();
-    res.json({ ok: true, service: "handpic-api", database: "mysql" });
+    res.json({ ok: true, service: "handpic-api", database: "supabase" });
   } catch (error) {
     console.error(error);
     res.status(503).json({ ok: false, error: "database connection failed" });
@@ -41,9 +41,9 @@ app.use((err, _req, res, _next) => {
 async function start() {
   try {
     await testConnection();
-    console.log(`Using MySQL database: ${process.env.DB_NAME ?? "school_db"}`);
+    console.log("Connected to Supabase database");
   } catch (error) {
-    console.error("Could not connect to MySQL. Did you run database/schema.sql?");
+    console.error("Could not connect to Supabase. Check SUPABASE_URL and SUPABASE_KEY in .env");
     console.error(error.message);
     process.exit(1);
   }

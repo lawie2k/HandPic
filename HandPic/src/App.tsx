@@ -11,6 +11,7 @@ import {
   getImage,
   deleteImage,
   storeAuth,
+  downloadImageFromUrl,
   type AuthSession,
   type AuthUser,
 } from "./api";
@@ -56,8 +57,8 @@ const getFrameShape = (tipsList: HandTips[]): FrameShape | null => {
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-// Simple "oppa" gesture detector: thumb and index fingertips are close together.
-const isOppaGesture = (tipsList: HandTips[]) => {
+// Pinch gesture detector: thumb and index fingertips are close together (pinching).
+const isPinchGesture = (tipsList: HandTips[]) => {
   const THRESH = 0.06; // normalized distance threshold in [0..1]
   return tipsList.some(({ thumbTip, indexTip }) => distance(thumbTip, indexTip) < THRESH);
 };
@@ -373,7 +374,7 @@ const Camera = () => {
     lockedFrameShapeRef.current = frameShape;
     setOuterCapturedSrc(captured);
     setIsInnerCaptured(false);
-    setStatus("Outer photo captured. Make the Oppa gesture to capture inside.");
+    setStatus("📸 Pinch your thumb & pointer finger together inside the frame to capture!");
   };
 
   // Capture the live camera and place it inside the locked polygon shape.
@@ -478,13 +479,13 @@ const Camera = () => {
         } else {
           const shapeLocked = lockedFrameShapeRef.current;
           const tipsForInner = shapeLocked ? allTips.filter((t) => areTipsInsideShape(t, shapeLocked)) : [];
-          if (insideCountdown === null && isOppaGesture(tipsForInner)) {
+          if (insideCountdown === null && isPinchGesture(tipsForInner)) {
             setInsideCountdown(INNER_COUNTDOWN_SECONDS);
-            setStatus(`Oppa gesture detected. Capturing in ${INNER_COUNTDOWN_SECONDS}...`);
+            setStatus(`✌️ Pinch detected! Capturing in ${INNER_COUNTDOWN_SECONDS}...`);
           } else if (insideCountdown !== null) {
-            setStatus(`Capturing inside box in ${insideCountdown}...`);
+            setStatus(`📷 Capturing in ${insideCountdown}...`);
           } else {
-            setStatus("Shape locked. Make the Oppa gesture inside the box to capture.");
+            setStatus("👌 Pinch your thumb & pointer finger together inside the frame");
           }
         }
       }
@@ -836,7 +837,7 @@ const Camera = () => {
               <button
                 type="button"
                 onClick={() =>
-                  downloadImageDataUrl(
+                  void downloadImageFromUrl(
                     selectedImage.image_data,
                     `saved-${selectedImage.image_id}.png`,
                   )

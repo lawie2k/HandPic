@@ -1,7 +1,23 @@
 import { Router } from "express";
-import db from "../db.js";
+import { randomUUID } from "node:crypto";
+import supabase from "../db.js";
 
 const router = Router();
+
+const IMAGE_BUCKET = "captured-images";
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+/**
+ * Decode a base64 data URL (e.g. "data:image/png;base64,iVBOR...") into a
+ * Buffer and its MIME type. Returns null if the string isn't a valid data URL.
+ */
+function decodeDataUrl(dataUrl) {
+  const match = dataUrl.match(/^data:(image\/\w+);base64,(.+)$/);
+  if (!match) return null;
+  const mimeType = match[1];
+  const buffer = Buffer.from(match[2], "base64");
+  return { mimeType, buffer };
+}
 
 // List captured images for a user (One User -> Many CapturedImage).
 router.get("/", async (req, res) => {
@@ -11,16 +27,29 @@ router.get("/", async (req, res) => {
       return res.status(400).json({ error: "user_id query parameter is required" });
     }
 
-    const [images] = await db.execute(
-      `SELECT image_id, user_id, timestamp,
-              CONCAT(LEFT(image_data, 80), '...') AS image_data_preview
-       FROM captured_images
-       WHERE user_id = ?
-       ORDER BY timestamp DESC`,
-      [userId],
-    );
+    const { data: images, error } = await supabase
+      .from("captured_images")
+      .select("image_id, user_id, image_path, timestamp")
+      .eq("user_id", userId)
+      .order("timestamp", { ascending: false });
 
-    res.json({ images });
+    if (error) throw error;
+
+    // Build public URLs and keep the `image_data` field name for compatibility
+    const result = images.map((img) => {
+      const { data: urlData } = supabase.storage
+        .from(IMAGE_BUCKET)
+        .getPublicUrl(img.image_path);
+
+      return {
+        image_id: img.image_id,
+        user_id: img.user_id,
+        timestamp: img.timestamp,
+        image_data_preview: urlData.publicUrl,
+      };
+    });
+
+    res.json({ images: result });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "internal server error" });
@@ -30,16 +59,32 @@ router.get("/", async (req, res) => {
 router.get("/:imageId", async (req, res) => {
   try {
     const imageId = Number(req.params.imageId);
-    const [images] = await db.execute(
-      "SELECT image_id, user_id, image_data, timestamp FROM captured_images WHERE image_id = ?",
-      [imageId],
-    );
 
-    if (images.length === 0) {
+    const { data: image, error } = await supabase
+      .from("captured_images")
+      .select("image_id, user_id, image_path, timestamp")
+      .eq("image_id", imageId)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!image) {
       return res.status(404).json({ error: "image not found" });
     }
 
-    res.json({ image: images[0] });
+    // Return the public URL as `image_data` for frontend compatibility
+    const { data: urlData } = supabase.storage
+      .from(IMAGE_BUCKET)
+      .getPublicUrl(image.image_path);
+
+    res.json({
+      image: {
+        image_id: image.image_id,
+        user_id: image.user_id,
+        image_data: urlData.publicUrl,
+        timestamp: image.timestamp,
+      },
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "internal server error" });
@@ -56,22 +101,55 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "user_id and image_data are required" });
     }
 
-    const [users] = await db.execute("SELECT user_id FROM users WHERE user_id = ?", [userId]);
-    if (users.length === 0) {
+    // Decode the base64 data URL
+    const decoded = decodeDataUrl(image_data);
+    if (!decoded) {
+      return res.status(400).json({ error: "image_data must be a valid base64 data URL" });
+    }
+
+    // Enforce 5 MB size limit
+    if (decoded.buffer.length > MAX_IMAGE_BYTES) {
+      return res.status(413).json({
+        error: `Image exceeds the ${MAX_IMAGE_BYTES / (1024 * 1024)} MB size limit`,
+      });
+    }
+
+    // Verify user exists
+    const { data: user, error: userError } = await supabase
+      .from("users")
+      .select("user_id")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (userError) throw userError;
+    if (!user) {
       return res.status(404).json({ error: "user not found" });
     }
 
-    const [result] = await db.execute(
-      "INSERT INTO captured_images (user_id, image_data) VALUES (?, ?)",
-      [userId, image_data],
-    );
+    // Determine file extension from MIME type
+    const ext = decoded.mimeType === "image/png" ? "png" : "jpg";
+    const filePath = `${userId}/${randomUUID()}.${ext}`;
 
-    const [images] = await db.execute(
-      "SELECT image_id, user_id, timestamp FROM captured_images WHERE image_id = ?",
-      [result.insertId],
-    );
+    // Upload to Supabase Storage
+    const { error: uploadError } = await supabase.storage
+      .from(IMAGE_BUCKET)
+      .upload(filePath, decoded.buffer, {
+        contentType: decoded.mimeType,
+        upsert: false,
+      });
 
-    res.status(201).json({ image: images[0] });
+    if (uploadError) throw uploadError;
+
+    // Save the record in the database
+    const { data: newImage, error: insertError } = await supabase
+      .from("captured_images")
+      .insert({ user_id: userId, image_path: filePath })
+      .select("image_id, user_id, timestamp")
+      .single();
+
+    if (insertError) throw insertError;
+
+    res.status(201).json({ image: newImage });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "internal server error" });
@@ -81,13 +159,36 @@ router.post("/", async (req, res) => {
 router.delete("/:imageId", async (req, res) => {
   try {
     const imageId = Number(req.params.imageId);
-    const [result] = await db.execute("DELETE FROM captured_images WHERE image_id = ?", [
-      imageId,
-    ]);
 
-    if (result.affectedRows === 0) {
+    // Get the image record first so we can delete the Storage file
+    const { data: image, error: fetchError } = await supabase
+      .from("captured_images")
+      .select("image_id, image_path")
+      .eq("image_id", imageId)
+      .maybeSingle();
+
+    if (fetchError) throw fetchError;
+
+    if (!image) {
       return res.status(404).json({ error: "image not found" });
     }
+
+    // Delete from Storage
+    const { error: storageError } = await supabase.storage
+      .from(IMAGE_BUCKET)
+      .remove([image.image_path]);
+
+    if (storageError) {
+      console.error("Storage delete failed (continuing):", storageError);
+    }
+
+    // Delete the database record
+    const { error: deleteError } = await supabase
+      .from("captured_images")
+      .delete()
+      .eq("image_id", imageId);
+
+    if (deleteError) throw deleteError;
 
     res.status(204).send();
   } catch (error) {

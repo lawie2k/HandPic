@@ -91,3 +91,27 @@ export function storeAuth(user: AuthUser, session: AuthSession) {
 export function clearStoredAuth() {
   localStorage.removeItem(AUTH_STORAGE_KEY);
 }
+
+/**
+ * Download an image from a URL (e.g. Supabase Storage public URL).
+ * Works for both data URLs and remote URLs.
+ */
+export async function downloadImageFromUrl(url: string, filename: string) {
+  // Data URLs can be downloaded directly
+  if (url.startsWith("data:")) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    return;
+  }
+  // Remote URLs need to be fetched as a blob first
+  const response = await fetch(url);
+  const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(blobUrl);
+}
